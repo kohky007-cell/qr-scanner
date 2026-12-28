@@ -17,28 +17,47 @@
   <p id="status">カメラを起動しています...</p>
 
   <script>
-    const GAS_URL = 'https://script.google.com/macros/s/AKfycbwRAax7yUyljoqbfOqgO23DcJst47GUSJvXMdTLqxiYM3FhfUeiDO8qBaUSVxh6dVk3JA/exec';
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbyULoGAJDQ_RkwBATITIfyAFTnMJRjAVThAETHvOu_hYf5dNMYL8KYSVpYJQjVoKGUv5w/exec';
     const statusEl = document.getElementById('status');
-    let isSending = false; // 連続送信防止用
+    let isSending = false;
+
+    // 効果音（「ピッ」という電子音）を作る関数
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playBeep() {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+      oscillator.type = 'sine';          // 柔らかい音色
+      oscillator.frequency.value = 1000; // 音の高さ（Hz）
+      gainNode.gain.value = 0.1;         // 音量（0.0〜1.0）
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+      oscillator.start();
+      setTimeout(() => { oscillator.stop(); }, 150); // 0.15秒鳴らす
+    }
 
     function onScanSuccess(decodedText) {
       if (isSending) return;
       isSending = true;
+
+      // 読み取った瞬間に音を鳴らす＆バイブ（対応端末のみ）
+      playBeep();
+      if (navigator.vibrate) {
+        navigator.vibrate(100);
+      }
+
       statusEl.textContent = `送信中...: ${decodedText}`;
 
       fetch(GAS_URL, {
         method: 'POST',
+        mode: 'no-cors',
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify({ text: decodedText })
       })
-      .then(res => res.json())
-      .then(data => {
-        if (data.status === 'ok') {
-          statusEl.textContent = `記録しました: ${decodedText}`;
-        } else {
-          statusEl.textContent = `エラー: ${data.message}`;
-        }
-        // 2秒後に次の読み取りを許可
+      .then(() => {
+        statusEl.textContent = `送信しました: ${decodedText}`;
         setTimeout(() => { isSending = false; }, 2000);
       })
       .catch(err => {
@@ -47,9 +66,16 @@
       });
     }
 
+    // 画面を一度タップしたときにiPhoneの音声制限を解除
+    document.body.addEventListener('touchstart', () => {
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }, { once: true });
+
     const html5QrCode = new Html5Qrcode("reader");
     html5QrCode.start(
-      { facingMode: "environment" }, // 背面カメラを優先
+      { facingMode: "environment" },
       { fps: 10, qrbox: { width: 250, height: 250 } },
       onScanSuccess
     ).then(() => {
